@@ -37,6 +37,11 @@ public:
     void setStateInformation (const void*, int) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // factory presets (applied by the editor; they start from the default values and never touch the output trim)
+    int getNumPresets() const;
+    juce::String getPresetName (int index) const;
+    void applyPreset (int index);
     juce::AudioProcessorValueTreeState apvts;
 
     // drawable waves (one per LFO), read by the audio thread, edited by the GUI

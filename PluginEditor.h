@@ -71,6 +71,8 @@ public:
 private:
     void timerCallback() override;
 
+    juce::ComboBox presetBox;
+
     struct Knob
     {
         juce::Slider s { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };

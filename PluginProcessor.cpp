@@ -68,7 +68,8 @@ TremProcessor::TremProcessor()
 bool TremProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
-    return in == out && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
+    return (in == out && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo()))
+        || (in == juce::AudioChannelSet::mono() && out == juce::AudioChannelSet::stereo());   // mono in, stereo out
 }
 
 void TremProcessor::prepareToPlay (double sampleRate, int)
@@ -88,8 +89,11 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int nch = juce::jmin (buffer.getNumChannels(), 2);
-    for (int i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
-        buffer.clear (i, 0, n);
+    if (getTotalNumInputChannels() == 1 && nch == 2)
+        buffer.copyFrom (1, 0, buffer, 0, 0, n);   // mono in, stereo out: same signal on both sides
+    else
+        for (int i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
+            buffer.clear (i, 0, n);
     if (nch == 0 || n == 0) return;
 
     // ---- host tempo / position
@@ -198,6 +202,50 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int k = 0; k < 2; ++k) phaseDisp[k].store ((float) phase[k]);
     gainDisp[0].store (lastGain[0]);
     gainDisp[1].store (nch > 1 ? lastGain[1] : lastGain[0]);
+}
+
+namespace
+{
+    struct Preset { juce::String name; std::vector<std::pair<juce::String, float>> values; };
+
+    const std::vector<Preset>& presetTable()
+    {
+        static const std::vector<Preset> t {
+        { "Default", {  } },
+        { "Classic Amp Trem", { { "a_sync", 0.0f }, { "a_rate", 4.0f }, { "a_depth", 70.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f } } },
+        { "Stereo Auto-Pan", { { "a_sync", 1.0f }, { "a_div", 4.0f }, { "a_depth", 100.0f }, { "a_pan", -100.0f }, { "b_sync", 1.0f }, { "b_div", 4.0f }, { "b_depth", 100.0f }, { "b_pan", 100.0f }, { "b_phase", 180.0f }, { "smooth", 4.0f } } },
+        { "Helicopter", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_depth", 100.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 3.0f } } },
+        { "Slow Swell", { { "a_shape", 3.0f }, { "a_div", 2.0f }, { "a_depth", 90.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } },
+        { "Dotted Pulse", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_feel", 2.0f }, { "a_depth", 60.0f }, { "a_pan", -60.0f }, { "b_shape", 1.0f }, { "b_div", 6.0f }, { "b_depth", 60.0f }, { "b_pan", 60.0f }, { "xmod", 20.0f } } },
+        { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } }
+        };
+        return t;
+    }
+}
+
+int TremProcessor::getNumPresets() const { return (int) presetTable().size(); }
+
+juce::String TremProcessor::getPresetName (int index) const
+{
+    const auto& t = presetTable();
+    return juce::isPositiveAndBelow (index, (int) t.size()) ? t[(size_t) index].name : juce::String();
+}
+
+void TremProcessor::applyPreset (int index)
+{
+    const auto& t = presetTable();
+    if (! juce::isPositiveAndBelow (index, (int) t.size())) return;
+
+    // every parameter goes back to its default first, except the ones a preset should not change
+    const juce::StringArray keep { "output" };
+    for (auto* prm : getParameters())
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            if (! keep.contains (p->paramID))
+                p->setValueNotifyingHost (p->getDefaultValue());
+
+    for (const auto& kv : t[(size_t) index].values)
+        if (auto* p = apvts.getParameter (kv.first))
+            p->setValueNotifyingHost (p->convertTo0to1 (kv.second));
 }
 
 juce::AudioProcessorEditor* TremProcessor::createEditor() { return new TremEditor (*this); }
