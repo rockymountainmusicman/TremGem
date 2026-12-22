@@ -1,41 +1,66 @@
-name: Build Trem~Gem (Windows)
+name: Build
 
+# Windows and Linux. The Mac has its own workflow (build-mac.yml), so a shortage of GitHub's Mac machines cannot hold this up.
 on:
   push:
+  pull_request:
   workflow_dispatch:
+
+# a newer push to the same branch cancels the older run that is still going
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: ubuntu-24.04, name: Linux }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
+      - name: Linux deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libgl1-mesa-dev
 
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
+      # 4 at a time: without a number, make starts every compile at once and Linux runs out of memory
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
 
-      - name: Collect files
-        shell: bash
-        run: |
-          mkdir out
-          find build -type d -name "TremGem.vst3" -prune -exec cp -R {} out/ \;
-          find build -type f -name "TremGem.exe" -path "*Standalone*" -exec cp {} out/ \;
-          ls -R out | head -30
+      - name: Linux package
+        if: runner.os == 'Linux'
+        run: bash installer/linux/make-tar.sh build/TremGem_artefacts/Release TremGem
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TremGem-windows
-          path: out
-
-      - name: Build installer
-        shell: bash
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installer.iss
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/TremGem_artefacts/Release/VST3 dist/VST3
+          Copy-Item -Recurse build/TremGem_artefacts/Release/Standalone dist/Standalone
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(TremGem VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" installer\TremGem.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item installer/Output/TremGem-Setup.exe dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: TremGem-installer
-          path: installer_out/TremGem-Setup.exe
+          name: TremGem-${{ matrix.name }}
+          path: |
+            dist/TremGem-Setup.exe
+            dist/VST3
+            dist/TremGem-Linux.tar.gz
