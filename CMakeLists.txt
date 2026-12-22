@@ -11,7 +11,7 @@ FetchContent_MakeAvailable(JUCE)
 
 set(TG_ICON_ARGS "")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
-    set(TG_ICON_ARGS ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+    set(TG_ICON_ARGS ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/icon.png" ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/icons/icon-small.png")
 endif()
 
 juce_add_plugin(TremGem
@@ -29,6 +29,14 @@ juce_add_plugin(TremGem
     VST3_CATEGORIES Fx Modulation
     COPY_PLUGIN_AFTER_BUILD FALSE
     ${TG_ICON_ARGS})
+
+# JUCE has just made an .ico or .icns from the PNGs. Use the hand-drawn ones instead: they have a simpler drawing for the
+# smallest sizes.
+get_target_property(APP_ICON_FILE TremGem JUCE_ICON_FILE)
+if(APP_ICON_FILE)
+    get_filename_component(APP_ICON_EXT "${APP_ICON_FILE}" EXT)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/icons/icon${APP_ICON_EXT}" "${APP_ICON_FILE}" COPYONLY)
+endif()
 
 target_sources(TremGem PRIVATE PluginProcessor.cpp PluginEditor.cpp)
 
