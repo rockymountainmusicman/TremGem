@@ -40,6 +40,16 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 4
 
+      # the app must offer ASIO: JUCE's ASIO code looks its drivers up under this registry key
+      - name: ASIO is in the app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = "build/TremGem_artefacts/Release/Standalone/TremGem.exe"
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+          if (-not $text.Contains('software\asio'.ToCharArray() -join "`0")) { throw "no ASIO support in $exe" }
+          Write-Host "ASIO support found in $exe"
+
       - name: Linux package
         if: runner.os == 'Linux'
         run: bash installer/linux/make-tar.sh build/TremGem_artefacts/Release TremGem
