@@ -38,6 +38,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout(
         NormalisableRange<float> (0.0f, 50.0f, 0.1f, 0.5f), 2.0f, AudioParameterFloatAttributes().withLabel ("ms")));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "output", 1 }, "Output",
         NormalisableRange<float> (-18.0f, 12.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("dB")));
+    // last, so the parameters before it keep their order for host automation
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "wheel", 1 }, "Hidden Wheel",
+        NormalisableRange<float> (0.0f, 50.0f, 1.0f), 0.0f, AudioParameterFloatAttributes()
+            .withStringFromValueFunction ([] (float v, int) { return v < 0.5f ? String ("Off") : String (roundToInt (v)) + " %"; })
+            .withValueFromStringFunction ([] (const String& t) { return t.getFloatValue(); })));
 
     return { p.begin(), p.end() };
 }
@@ -63,6 +68,7 @@ TremProcessor::TremProcessor()
     pXmod = apvts.getRawParameterValue ("xmod");
     pSmooth = apvts.getRawParameterValue ("smooth");
     pOut = apvts.getRawParameterValue ("output");
+    pWheel = apvts.getRawParameterValue ("wheel");
 }
 
 bool TremProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -82,6 +88,7 @@ void TremProcessor::prepareToPlay (double sampleRate, int)
         makeup[k].setCurrentAndTargetValue (1.0f);
     }
     wasPlaying = false;
+    wheel.prepare (sr);
 }
 
 void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -112,6 +119,8 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     double inc[2];
     float depth[2], offset[2], infl[2][2], meanU[2];
     float table[2][tg::kTable];
+    const float wheelAmount = pWheel->load() * 0.01f * juce::jmin (1.0f, pMix->load() * 0.02f);     // nothing left at Dry/Wet 0
+    const double drift = wheel.drift (wheelAmount);                                                 // exactly 1 when it is off
 
     for (int k = 0; k < 2; ++k)
     {
@@ -146,7 +155,7 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (std::abs (diff) > 0.01 || ! wasPlaying) phase[k] = target < 0 ? target + 1.0 : target;
             }
         }
-        else inc[k] = (double) lfo[k].rate->load() / sr;
+        else inc[k] = (double) lfo[k].rate->load() * drift / sr;
     }
     wasPlaying = playing;
 
@@ -199,6 +208,8 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
     }
 
+    wheel.process (ch0, ch1 != nullptr ? ch1 : ch0, n, wheelAmount, 2.5f);
+
     for (int k = 0; k < 2; ++k) phaseDisp[k].store ((float) phase[k]);
     gainDisp[0].store (lastGain[0]);
     gainDisp[1].store (nch > 1 ? lastGain[1] : lastGain[0]);
@@ -217,7 +228,8 @@ namespace
         { "Helicopter", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_depth", 100.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 3.0f } } },
         { "Slow Swell", { { "a_shape", 3.0f }, { "a_div", 2.0f }, { "a_depth", 90.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } },
         { "Dotted Pulse", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_feel", 2.0f }, { "a_depth", 60.0f }, { "a_pan", -60.0f }, { "b_shape", 1.0f }, { "b_div", 6.0f }, { "b_depth", 60.0f }, { "b_pan", 60.0f }, { "xmod", 20.0f } } },
-        { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } }
+        { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } },
+        { "Trem on the Wheel", { { "a_sync", 0.0f }, { "a_rate", 3.6f }, { "a_depth", 55.0f }, { "a_pan", -40.0f }, { "b_sync", 0.0f }, { "b_rate", 0.7f }, { "b_depth", 35.0f }, { "b_pan", 40.0f }, { "wheel", 20.0f } } }
         };
         return t;
     }
@@ -280,7 +292,10 @@ void TremProcessor::setStateInformation (const void* data, int size)
             freeTable[(size_t) k][(size_t) i] = juce::jlimit (0.0f, 1.0f, v[i].getFloatValue());
     }
     while (auto* e = xml->getChildByName ("FREE")) xml->removeChildElement (e, true);
+    const bool hasWheel = xml->getChildByAttribute ("id", "wheel") != nullptr;
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    if (! hasWheel)      // settings saved before Hidden Wheel existed keep the sound they were made with
+        if (auto* p = apvts.getParameter ("wheel")) p->setValueNotifyingHost (0.0f);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TremProcessor(); }

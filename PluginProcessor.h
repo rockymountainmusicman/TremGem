@@ -2,10 +2,12 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include "LfoShape.h"
+#include "WheelMotion.h"
 
 // TREM~GEM: two overlapping tremolos (LFO A and LFO B). Each LFO has its own speed (free Hz or host-tempo note value),
 // shape (sine/triangle/square/saws/drawable), depth, phase and PAN (which side of the stereo image it tremolos).
 // Both gains are multiplied, so they overlap. Cross-mod lets each LFO bend the other. Dry/wet, auto gain, output.
+// Hidden Wheel moves the finished sound very slightly, and lets the free-running LFOs drift (WheelMotion.h). Off by default.
 class TremProcessor : public juce::AudioProcessor
 {
 public:
@@ -56,7 +58,7 @@ private:
         std::atomic<float> *rate, *sync, *div, *feel, *shape, *depth, *phase, *pan;
     };
     LfoPtrs lfo[2] {};
-    std::atomic<float> *pMix = nullptr, *pAuto = nullptr, *pXmod = nullptr, *pSmooth = nullptr, *pOut = nullptr;
+    std::atomic<float> *pMix = nullptr, *pAuto = nullptr, *pXmod = nullptr, *pSmooth = nullptr, *pOut = nullptr, *pWheel = nullptr;
 
     double sr = 44100.0;
     double phase[2] { 0.0, 0.0 };
@@ -64,6 +66,7 @@ private:
     float smoothGain[2] { 1.0f, 1.0f };
     bool wasPlaying = false;
     juce::SmoothedValue<float> makeup[2];
+    WheelMotion wheel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TremProcessor)
 };

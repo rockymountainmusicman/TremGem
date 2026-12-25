@@ -233,6 +233,7 @@ TremEditor::TremEditor (TremProcessor& p)
     setupKnob (mix,    "mix",    "DRY / WET",  " %",  0);
     setupKnob (xmod,   "xmod",   "CROSS MOD",  " %",  0);
     setupKnob (smooth, "smooth", "SMOOTH",     " ms", 1);
+    setupKnob (wheel,  "wheel",  "HIDDEN WHEEL", "",  0);
     setupKnob (output, "output", "OUTPUT",     " dB", 1);
 
     autoGain.setColour (juce::ToggleButton::textColourId, juce::Colours::lightgrey);
@@ -330,11 +331,12 @@ void TremEditor::resized()
         k.l.setBounds (cell.removeFromTop (18));
         k.s.setBounds (cell);
     };
-    const int cw = juce::jmin (150, bottom.getWidth() / 5);
-    auto strip = bottom.withSizeKeepingCentre (cw * 5, bottom.getHeight());
+    const int cw = juce::jmin (150, bottom.getWidth() / 6);
+    auto strip = bottom.withSizeKeepingCentre (cw * 6, bottom.getHeight());
     place (mix,    strip.removeFromLeft (cw));
     place (xmod,   strip.removeFromLeft (cw));
     place (smooth, strip.removeFromLeft (cw));
+    place (wheel,  strip.removeFromLeft (cw));
     place (output, strip.removeFromLeft (cw));
     autoGain.setBounds (strip.removeFromLeft (cw).withSizeKeepingCentre (130, 28));
 }

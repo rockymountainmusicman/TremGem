@@ -83,7 +83,7 @@ private:
 
     TremProcessor& proc;
     LfoPanel panelA, panelB;
-    Knob mix, xmod, smooth, output;
+    Knob mix, xmod, smooth, wheel, output;
     juce::ToggleButton autoGain { "Auto gain" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     juce::Rectangle<int> meterArea;

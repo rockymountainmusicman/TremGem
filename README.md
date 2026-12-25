@@ -1,6 +1,11 @@
 # Trem~Gem
 Stereo tremolo, VST3 + Standalone (Windows). Two overlapping LFOs, each with its own speed (free Hz or DAW tempo),
 shape (sine / triangle / square / saw / drawable), depth, phase and pan. Dry/wet, auto gain, cross-mod, smoothing, output.
+
+**Hidden Wheel** (Off to 50 %) moves the finished sound by amounts too small to notice as an effect: its distance, treble, level and a
+trace of room wander slowly and never repeat, as in SpaceWheel. Most of it is the same in both ears, so it survives in mono.
+LFOs that are not synced drift a little in speed too. It is off unless you turn it up, and settings saved before it existed open with it off.
+
 Licence note: JUCE is AGPLv3/commercial - see juce.com/juce-8-licence.
 
 ## Presets and window
