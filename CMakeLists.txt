@@ -19,7 +19,7 @@ juce_add_plugin(TremGem
     BUNDLE_ID com.ufxaudio.tremgem
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "TremGem needs your audio input to process it."
-    COMPANY_NAME "SparkAudio"
+    COMPANY_NAME "Umberfield Audio"
     PLUGIN_MANUFACTURER_CODE Spka
     PLUGIN_CODE Tgm1
     FORMATS Standalone VST3 AU
