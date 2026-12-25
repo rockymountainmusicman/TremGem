@@ -1,6 +1,15 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+// A switch that always reports fully on or fully off, so a host that sets it
+// to an in-between value reads back the same thing a restored session gives.
+struct SwitchParam : public juce::AudioParameterBool
+{
+    using juce::AudioParameterBool::AudioParameterBool;
+private:
+    float getValue() const override { return get() ? 1.0f : 0.0f; }
+};
+
 juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout()
 {
     using namespace juce;
@@ -17,7 +26,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout(
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "rate", 1 }, nm + "Rate",
             NormalisableRange<float> (0.05f, 20.0f, 0.01f, 0.4f), k == 0 ? 3.0f : 6.0f,
             AudioParameterFloatAttributes().withLabel ("Hz")));
-        p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { id + "sync", 1 }, nm + "Sync", true));
+        p.push_back (std::make_unique<SwitchParam>   (ParameterID { id + "sync", 1 }, nm + "Sync", true));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "div", 1 }, nm + "Division", divs, k == 0 ? 4 : 5));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "feel", 1 }, nm + "Feel", feels, 0));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "shape", 1 }, nm + "Shape", shapes, 0));
@@ -31,7 +40,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout(
 
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "mix", 1 }, "Dry/Wet",
         NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f, AudioParameterFloatAttributes().withLabel ("%")));
-    p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { "autogain", 1 }, "Auto Gain", true));
+    p.push_back (std::make_unique<SwitchParam>  (ParameterID { "autogain", 1 }, "Auto Gain", true));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "xmod", 1 }, "Cross Mod",
         NormalisableRange<float> (0.0f, 100.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("%")));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Smooth",
