@@ -239,6 +239,10 @@ TremEditor::TremEditor (TremProcessor& p)
     autoGain.setColour (juce::ToggleButton::tickColourId, kAccent);
     addAndMakeVisible (autoGain);
     autoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autogain", autoGain);
+    fullPedal.setColour (juce::ToggleButton::textColourId, juce::Colours::lightgrey);
+    fullPedal.setColour (juce::ToggleButton::tickColourId, kAccent);
+    addAndMakeVisible (fullPedal);
+    pedalAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "pedal", fullPedal);
 
     for (int i = 0; i < proc.getNumPresets(); ++i)
         presetBox.addItem (proc.getPresetName (i), i + 1);
@@ -336,7 +340,9 @@ void TremEditor::resized()
     place (xmod,   strip.removeFromLeft (cw));
     place (smooth, strip.removeFromLeft (cw));
     place (output, strip.removeFromLeft (cw));
-    autoGain.setBounds (strip.removeFromLeft (cw).withSizeKeepingCentre (130, 28));
+    auto switches = strip.removeFromLeft (cw).withSizeKeepingCentre (130, 60);
+    autoGain.setBounds (switches.removeFromTop (28));
+    fullPedal.setBounds (switches.removeFromBottom (28));
 }
 
 void TremEditor::timerCallback()

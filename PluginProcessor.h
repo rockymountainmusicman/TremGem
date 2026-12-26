@@ -2,10 +2,15 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include "LfoShape.h"
+#include "Adaa.h"
+#include "StrikerDsp.h"
+#include "VibeStage.h"
 
 // TREM~GEM: two overlapping tremolos (LFO A and LFO B). Each LFO has its own speed (free Hz or host-tempo note value),
 // shape (sine/triangle/square/saws/drawable), depth, phase and PAN (which side of the stereo image it tremolos).
 // Both gains are multiplied, so they overlap. Cross-mod lets each LFO bend the other. Dry/wet, auto gain, output.
+// Full Pedal turns it into a whole hand-built pedal: MOSFET booster with a fixed 5k resistor (StrikerDsp.h) -> the tremolos as a
+// passive light sensor circuit, which dims quickly and recovers slowly -> volume knob (Output) -> Fetzer Valve JFET stage.
 class TremProcessor : public juce::AudioProcessor
 {
 public:
@@ -30,7 +35,7 @@ public:
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    const juce::String getProgramName (int) override { return "Default"; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -56,7 +61,7 @@ private:
         std::atomic<float> *rate, *sync, *div, *feel, *shape, *depth, *phase, *pan;
     };
     LfoPtrs lfo[2] {};
-    std::atomic<float> *pMix = nullptr, *pAuto = nullptr, *pXmod = nullptr, *pSmooth = nullptr, *pOut = nullptr;
+    std::atomic<float> *pMix = nullptr, *pAuto = nullptr, *pXmod = nullptr, *pSmooth = nullptr, *pOut = nullptr, *pPedal = nullptr;
 
     double sr = 44100.0;
     double phase[2] { 0.0, 0.0 };
@@ -64,6 +69,16 @@ private:
     float smoothGain[2] { 1.0f, 1.0f };
     bool wasPlaying = false;
     juce::SmoothedValue<float> makeup[2];
+
+    // Full Pedal
+    void resetPedal();
+    striker::Channel booster[2];
+    ufx::adaa::QuadAdaa2 fetzer[2];
+    ufx::adaa::Compensator fetzerComp[2];
+    ufx::adaa::LinearMatch pedalDry[2][2];              // the dry path gets the same tiny delay as the two stages
+    double fetzerIdle = 0.0, pedalVolume = 0.0, dcX[2] {}, dcY[2] {};
+    float sensor[2] { 1.0f, 1.0f };
+    juce::SmoothedValue<float> pedalWeight;             // crossfades between the plain tremolo and the pedal
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TremProcessor)
 };

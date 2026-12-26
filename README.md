@@ -1,6 +1,11 @@
 # Trem~Gem
 Stereo tremolo, VST3 + Standalone (Windows). Two overlapping LFOs, each with its own speed (free Hz or DAW tempo),
 shape (sine / triangle / square / saw / drawable), depth, phase and pan. Dry/wet, auto gain, cross-mod, smoothing, output.
+
+**Full Pedal** plays the tremolo as a whole hand-built pedal: a MOSFET booster with a fixed 5k resistor, the tremolo as a passive light
+sensor circuit that dims quickly and recovers slowly (Smooth sets how slowly), a volume knob (Output) and a Fetzer Valve JFET stage. It is
+clean at normal volume and warmer as Output goes up. Settings saved before it existed open with it off.
+
 Licence note: JUCE is AGPLv3/commercial - see juce.com/juce-8-licence.
 
 ## Presets and window

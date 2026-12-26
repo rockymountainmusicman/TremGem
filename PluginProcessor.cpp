@@ -1,6 +1,15 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+// A switch that always reports fully on or fully off, so a host that sets it
+// to an in-between value reads back the same thing a restored session gives.
+struct SwitchParam : public juce::AudioParameterBool
+{
+    using juce::AudioParameterBool::AudioParameterBool;
+private:
+    float getValue() const override { return get() ? 1.0f : 0.0f; }
+};
+
 juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout()
 {
     using namespace juce;
@@ -17,7 +26,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout(
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "rate", 1 }, nm + "Rate",
             NormalisableRange<float> (0.05f, 20.0f, 0.01f, 0.4f), k == 0 ? 3.0f : 6.0f,
             AudioParameterFloatAttributes().withLabel ("Hz")));
-        p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { id + "sync", 1 }, nm + "Sync", true));
+        p.push_back (std::make_unique<SwitchParam>   (ParameterID { id + "sync", 1 }, nm + "Sync", true));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "div", 1 }, nm + "Division", divs, k == 0 ? 4 : 5));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "feel", 1 }, nm + "Feel", feels, 0));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "shape", 1 }, nm + "Shape", shapes, 0));
@@ -31,13 +40,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout TremProcessor::createLayout(
 
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "mix", 1 }, "Dry/Wet",
         NormalisableRange<float> (0.0f, 100.0f, 0.1f), 100.0f, AudioParameterFloatAttributes().withLabel ("%")));
-    p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { "autogain", 1 }, "Auto Gain", true));
+    p.push_back (std::make_unique<SwitchParam>  (ParameterID { "autogain", 1 }, "Auto Gain", true));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "xmod", 1 }, "Cross Mod",
         NormalisableRange<float> (0.0f, 100.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("%")));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Smooth",
         NormalisableRange<float> (0.0f, 50.0f, 0.1f, 0.5f), 2.0f, AudioParameterFloatAttributes().withLabel ("ms")));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "output", 1 }, "Output",
         NormalisableRange<float> (-18.0f, 12.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("dB")));
+    // last, so the parameters before it keep their order for host automation
+    p.push_back (std::make_unique<SwitchParam>  (ParameterID { "pedal", 1 }, "Full Pedal", false));
 
     return { p.begin(), p.end() };
 }
@@ -63,6 +74,7 @@ TremProcessor::TremProcessor()
     pXmod = apvts.getRawParameterValue ("xmod");
     pSmooth = apvts.getRawParameterValue ("smooth");
     pOut = apvts.getRawParameterValue ("output");
+    pPedal = apvts.getRawParameterValue ("pedal");
 }
 
 bool TremProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -82,6 +94,28 @@ void TremProcessor::prepareToPlay (double sampleRate, int)
         makeup[k].setCurrentAndTargetValue (1.0f);
     }
     wasPlaying = false;
+    pedalWeight.reset (sr, 0.03);
+    pedalWeight.setCurrentAndTargetValue (pPedal->load() > 0.5f ? 1.0f : 0.0f);
+    resetPedal();
+}
+
+namespace { striker::Params fixedBooster() { striker::Params p; p.boost = 0.0; p.match = false; return p; } }   // 0 = the 5k resistor
+
+void TremProcessor::resetPedal()
+{
+    const auto bp = fixedBooster();
+    fetzerIdle = magvibe::fetzer::drain (0.0);
+    for (int c = 0; c < 2; ++c)
+    {
+        booster[c].restart(); booster[c].prepare (sr, bp); booster[c].setLevel (bp);
+        fetzer[c].reset (magvibe::fetzer::drain); fetzerComp[c].reset (fetzerIdle);
+        for (auto& d : pedalDry[c]) d.reset();
+        dcX[c] = dcY[c] = 0.0; sensor[c] = 1.0f;
+    }
+    // The volume knob sits in front of the JFET, open just far enough at Output 0 dB for the pedal to be as loud as the guitar.
+    // The JFET makes up about 14 dB, so it is fed a small signal and stays clean.
+    const double jfetGain = (magvibe::fetzer::drain (-0.001) - magvibe::fetzer::drain (0.001)) / 0.002;
+    pedalVolume = 1.0 / (booster[0].gain() * jfetGain);
 }
 
 void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -166,6 +200,15 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         makeup[c].setTargetValue (autoGain ? juce::jmin (4.0f, 1.0f / juce::jmax (0.05f, m)) : 1.0f);
     }
 
+    // ---- Full Pedal
+    const bool pedal = pPedal->load() > 0.5f;
+    if (pedal && pedalWeight.getTargetValue() < 0.5f && ! pedalWeight.isSmoothing()) resetPedal();
+    pedalWeight.setTargetValue (pedal ? 1.0f : 0.0f);
+    const float recover = 1.0f - std::exp (-1.0f / (float) (sr * smoothMs * 0.005));    // a light sensor recovers about 5 times slower than it reacts
+    const double dcPole = std::exp (-juce::MathConstants<double>::twoPi * 5.0 / sr);
+    const auto bp = fixedBooster();
+    double swing = 0.0;
+
     // ---- audio
     float* ch0 = buffer.getWritePointer (0);
     float* ch1 = nch > 1 ? buffer.getWritePointer (1) : nullptr;
@@ -185,17 +228,32 @@ void TremProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             if (phase[k] >= 1.0) phase[k] -= std::floor (phase[k]);
         }
 
+        const float wPedal = pedalWeight.getNextValue();
         for (int c = 0; c < nch; ++c)
         {
             const float gA = 1.0f - depth[0] * infl[0][c] * (1.0f - uA);
             const float gB = 1.0f - depth[1] * infl[1][c] * (1.0f - uB);
-            const float target = gA * gB * makeup[c].getNextValue();
+            const float make = makeup[c].getNextValue();
+            const float target = gA * gB * make;
             smoothGain[c] += (target - smoothGain[c]) * coef;
             lastGain[c] = smoothGain[c];
 
             float* d = c == 0 ? ch0 : ch1;
             const float dry = d[i];
             d[i] = (dry * (1.0f - mix) + dry * smoothGain[c] * mix) * out;
+
+            if (wPedal > 0.0f)
+            {
+                sensor[c] += (gA * gB - sensor[c]) * (gA * gB < sensor[c] ? coef : recover);
+                const double boosted = booster[c].process (juce::jlimit (-16.0, 16.0, (double) dry), bp, swing);
+                const double gate = -boosted * sensor[c] * make * pedalVolume * out;     // the booster and the JFET both turn the signal over
+                const double drain = fetzerComp[c].process (fetzer[c].process (gate, magvibe::fetzer::drain)) - fetzerIdle;
+                dcY[c] = dcPole * (dcY[c] + drain - dcX[c]);  dcX[c] = drain;           // the output capacitor
+                const float matched = (float) pedalDry[c][1].process (pedalDry[c][0].process (dry));
+                const float pedalOut = matched * (1.0f - mix) * out + (float) dcY[c] * mix;
+                d[i] += (pedalOut - d[i]) * wPedal;
+                lastGain[c] = sensor[c] * make;
+            }
         }
     }
 
@@ -217,7 +275,8 @@ namespace
         { "Helicopter", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_depth", 100.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 3.0f } } },
         { "Slow Swell", { { "a_shape", 3.0f }, { "a_div", 2.0f }, { "a_depth", 90.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } },
         { "Dotted Pulse", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_feel", 2.0f }, { "a_depth", 60.0f }, { "a_pan", -60.0f }, { "b_shape", 1.0f }, { "b_div", 6.0f }, { "b_depth", 60.0f }, { "b_pan", 60.0f }, { "xmod", 20.0f } } },
-        { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } }
+        { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } },
+        { "Hand-Built Pedal", { { "pedal", 1.0f }, { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 80.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } }
         };
         return t;
     }
@@ -280,7 +339,11 @@ void TremProcessor::setStateInformation (const void* data, int size)
             freeTable[(size_t) k][(size_t) i] = juce::jlimit (0.0f, 1.0f, v[i].getFloatValue());
     }
     while (auto* e = xml->getChildByName ("FREE")) xml->removeChildElement (e, true);
+    // settings saved before Full Pedal existed open with it off
+    const bool hasPedal = xml->getChildByAttribute ("id", "pedal") != nullptr;
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    if (! hasPedal)
+        if (auto* p = apvts.getParameter ("pedal")) p->setValueNotifyingHost (0.0f);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TremProcessor(); }
