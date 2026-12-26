@@ -276,7 +276,11 @@ namespace
         { "Slow Swell", { { "a_shape", 3.0f }, { "a_div", 2.0f }, { "a_depth", 90.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } },
         { "Dotted Pulse", { { "a_shape", 2.0f }, { "a_div", 5.0f }, { "a_feel", 2.0f }, { "a_depth", 60.0f }, { "a_pan", -60.0f }, { "b_shape", 1.0f }, { "b_div", 6.0f }, { "b_depth", 60.0f }, { "b_pan", 60.0f }, { "xmod", 20.0f } } },
         { "Beating Wobble", { { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 60.0f }, { "a_pan", 0.0f }, { "b_sync", 0.0f }, { "b_rate", 5.5f }, { "b_depth", 60.0f }, { "b_pan", 0.0f } } },
-        { "Hand-Built Pedal", { { "pedal", 1.0f }, { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 80.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } }
+        { "Hand-Built Pedal", { { "pedal", 1.0f }, { "a_sync", 0.0f }, { "a_rate", 4.5f }, { "a_depth", 80.0f }, { "a_pan", 0.0f }, { "b_depth", 0.0f }, { "smooth", 8.0f } } },
+        // the whole pedal with a tremolo on each side, in time with the song
+        { "Swamp in Sync", { { "pedal", 1.0f }, { "a_depth", 100.0f }, { "b_depth", 100.0f }, { "smooth", 5.0f }, { "a_div", 5.0f } } },
+        { "Swamp Flying Apart", { { "pedal", 1.0f }, { "a_depth", 100.0f }, { "b_depth", 100.0f }, { "smooth", 5.0f } } },      // quarters on the left, eighths on the right
+        { "Swamp Triplets", { { "pedal", 1.0f }, { "a_depth", 100.0f }, { "b_depth", 100.0f }, { "smooth", 5.0f }, { "b_feel", 1.0f } } }
         };
         return t;
     }
